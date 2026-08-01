@@ -25,8 +25,8 @@ Menu:
   plus extra useful options.
 
 Notes:
-  - "max timeout" is now tried with sensible values first (24h down to 1h).
-  - Retry logic added for temporary "service_unavailable" errors.
+  - Timeout tries start with sensible values (24h → 1h) and retry on service_unavailable.
+  - Region can be set to target specific datacenters (default: ap-southeast-1 Singapore).
   - This is SSH-like, not real OpenSSH. It runs shell commands through HopX SDK.
   - Commands that require a true interactive TTY, like `sudo su`, may not become
     an interactive root shell through the command API. The syntax wrapper is fixed,
@@ -60,16 +60,15 @@ DEFAULT_TEMPLATE = "code-interpreter"
 DEFAULT_CWD = "/workspace"
 OWNER_NAME = "IamGunpoint"
 
-# --- FIX: Start with reasonable timeouts, not insane ones ---
+# Start with reasonable timeouts – the service will likely accept one of these.
 MAX_TIMEOUT_TRIES = [
-    86400,   # 24 hours (likely accepted)
+    86400,   # 24 hours
     43200,   # 12 hours
     21600,   # 6 hours
     7200,    # 2 hours
     3600,    # 1 hour
     1800,    # 30 minutes
 ]
-# (Optionally you can keep the larger ones as fallback, but they're usually rejected anyway)
 
 # ---------- tiny colors ----------
 class C:
@@ -239,19 +238,26 @@ def parse_timeout_choice(raw: str) -> list[int]:
         return MAX_TIMEOUT_TRIES[:]
 
 
-# --- FIX: Retry creation on service_unavailable ---
+# --- Retry creation on service_unavailable, with region targeting ---
 def create_sandbox_with_retry(api_key: str, template: str, timeout: int, max_retries: int = 3) -> Any:
     """
-    Attempt to create a sandbox. If the error indicates service_unavailable,
-    wait with exponential backoff and retry.
+    Attempt to create a sandbox in the Singapore region (ap-southeast-1).
+    If the error indicates service_unavailable, wait with exponential backoff and retry.
+    To change region, edit the `region=` parameter below.
     """
     last_error = None
     for attempt in range(max_retries):
         try:
-            # Optional: if your HopX deployment requires a region, uncomment:
-            # sb = Sandbox.create(template=template, timeout_seconds=timeout,
-            #                     api_key=api_key, region="us-west")
-            sb = Sandbox.create(template=template, timeout_seconds=timeout, api_key=api_key)
+            # ---- SET REGION HERE ----
+            # Singapore – change to any region you have access to:
+            #   us-west, us-east, eu-central, eu-west, ap-south-1,
+            #   ap-northeast-1, ap-southeast-2, etc.
+            sb = Sandbox.create(
+                template=template,
+                timeout_seconds=timeout,
+                api_key=api_key,
+                region="ap-southeast-1"   # <-- targeting Singapore
+            )
             return sb
         except APIError as e:
             err_str = str(e)
@@ -280,10 +286,10 @@ def create(api_key: str) -> Any:
     timeout_raw = input("Timeout seconds [max]: ").strip()
     timeout_tries = parse_timeout_choice(timeout_raw)
 
-    # Try each timeout value; if one fails with service_unavailable, we retry internally.
+    # Try each timeout value; each has its own retry logic.
     for timeout in timeout_tries:
         try:
-            info(f"creating sandbox template={template}, timeout={timeout}s ...")
+            info(f"creating sandbox template={template}, timeout={timeout}s (region=ap-southeast-1) ...")
             sb = create_sandbox_with_retry(api_key, template, timeout)
             set_current(sid_of(sb))
             ok(f"created {sid_of(sb)}")
